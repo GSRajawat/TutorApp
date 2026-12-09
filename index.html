@@ -41,7 +41,11 @@ button:focus-visible,select:focus-visible,textarea:focus-visible,input:focus-vis
   <button class="ib" id="spk" title="Jawab bol kar sunao" aria-pressed="false">🔈</button>
   <button class="ib" id="cog" title="Settings">⚙</button>
 </header>
+<div style="padding:6px 12px;background:var(--bg)"><select id="ch" aria-label="Chapter" style="width:100%"></select></div>
 <div id="chat" aria-live="polite"></div>
+<details><summary>Chapter notes (optional)</summary>
+  <textarea id="ctx" style="width:100%;height:80px;margin:6px 0;border:1px solid var(--line);border-radius:8px;padding:8px;background:var(--bot)" placeholder="Is chapter ka NCERT text ya notes yahan paste karo. Tutor inhi ke hisaab se jawab dega."></textarea>
+</details>
 <details><summary>Meri working (optional)</summary>
   <textarea id="work" placeholder="Apne steps yahan likho, tutor unhe dekhega"></textarea>
 </details>
@@ -83,10 +87,34 @@ const today = () => new Date().toISOString().slice(0, 10);
 const used = () => { try { const c = JSON.parse(ls.get('cnt')); return c.d === today() ? c.n : 0; } catch { return 0; } };
 const bump = () => ls.set('cnt', JSON.stringify({ d: today(), n: used() + 1 }));
 const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-const fmt = t => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\n/g, '<br>');
-const math = el => { if (window.renderMathInElement) renderMathInElement(el, { delimiters: [{ left: '$$', right: '$$', display: true }, { left: '$', right: '$', display: false }], throwOnError: false }); };
+const fmt = t => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/(^|[^*\w])\*([^*\n]+)\*/g, '$1<i>$2</i>').replace(/\n/g, '<br>');
+const math = el => { if (window.renderMathInElement) renderMathInElement(el, { delimiters: [{ left: '$$', right: '$$', display: true }, { left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }, { left: '$', right: '$', display: false }], throwOnError: false }); };
 
-let hist = [], speakOn = false;
+let hist = [], speakOn = false, fetched = '';
+
+// Chapter titles of NCERT Class 11 (rationalised edition). Edit if your edition differs.
+const CHAPTERS = {
+  Maths: ['Sets', 'Relations and Functions', 'Trigonometric Functions', 'Complex Numbers and Quadratic Equations', 'Linear Inequalities', 'Permutations and Combinations', 'Binomial Theorem', 'Sequences and Series', 'Straight Lines', 'Conic Sections', 'Introduction to Three Dimensional Geometry', 'Limits and Derivatives', 'Statistics', 'Probability'],
+  Physics: ['Units and Measurements', 'Motion in a Straight Line', 'Motion in a Plane', 'Laws of Motion', 'Work, Energy and Power', 'System of Particles and Rotational Motion', 'Gravitation', 'Mechanical Properties of Solids', 'Mechanical Properties of Fluids', 'Thermal Properties of Matter', 'Thermodynamics', 'Kinetic Theory', 'Oscillations', 'Waves'],
+  Chemistry: ['Some Basic Concepts of Chemistry', 'Structure of Atom', 'Classification of Elements and Periodicity in Properties', 'Chemical Bonding and Molecular Structure', 'Thermodynamics', 'Equilibrium', 'Redox Reactions', 'Organic Chemistry: Some Basic Principles and Techniques', 'Hydrocarbons']
+};
+const ckey = () => 'ctx_' + $('sub').value + '_' + $('ch').value;
+async function loadCh() {
+  fetched = ''; $('ctx').value = ls.get(ckey());
+  const i = +$('ch').value; if (i < 0) return;
+  try { // optional notes file in the repo: notes/physics-2.txt = Physics chapter 2
+    const r = await fetch(`notes/${$('sub').value.toLowerCase()}-${i + 1}.txt`);
+    if (r.ok) fetched = await r.text();
+  } catch {}
+}
+function fillCh() {
+  $('ch').innerHTML = '<option value="-1">Chapter chuno (optional)</option>' +
+    CHAPTERS[$('sub').value].map((c, i) => `<option value="${i}">${i + 1}. ${c}</option>`).join('');
+  loadCh();
+}
+$('sub').onchange = fillCh; $('ch').onchange = loadCh;
+$('ctx').oninput = () => ls.set(ckey(), $('ctx').value);
+fillCh();
 
 function add(cls, html) {
   const d = document.createElement('div');
@@ -124,7 +152,11 @@ async function call(p, key, sys, msgs) {
 }
 
 async function ask() {
-  const sys = SYS + `\nAbhi subject: ${$('sub').value}.`;
+  const sub = $('sub').value, ci = +$('ch').value;
+  let sys = SYS + `\nAbhi subject: ${sub}.`;
+  if (ci >= 0) sys += `\nChapter: NCERT Class 11 ${sub}, Chapter ${ci + 1}: ${CHAPTERS[sub][ci]}. Isi chapter ke NCERT syllabus, terms aur examples ke hisaab se samjhao.`;
+  const notes = ($('ctx').value.trim() || fetched.trim()).slice(0, 6000);
+  if (notes) sys += `\nNCERT chapter notes (inhi par bharosa karo, inse bahar ki galat baat mat jodo):\n"""\n${notes}\n"""`;
   const msgs = hist.slice(-12);
   const list = [];
   if (used() < DAILY_LIMIT) {
