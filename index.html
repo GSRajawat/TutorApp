@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Class 11 AI Tutor</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<style>
+:root{--bg:#eef3f7;--grid:#d6e0e9;--ink:#14213d;--mut:#5b6b7f;--me:#f2a900;--bot:#fff;--line:#c4d1de}
+@media(prefers-color-scheme:dark){:root{--bg:#10171f;--grid:#1b2631;--ink:#e6edf5;--mut:#8fa1b5;--me:#c98d00;--bot:#1a2531;--line:#2c3a49}}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{font:16px/1.5 system-ui,sans-serif;color:var(--ink);background:var(--bg) linear-gradient(var(--grid) 1px,transparent 1px) 0 0/100% 28px;display:flex;flex-direction:column;max-width:760px;margin:auto}
+header{display:flex;gap:8px;align-items:center;padding:10px 12px;background:var(--bg);border-bottom:1px solid var(--line)}
+header h1{font-size:17px;margin:0;flex:1}
+select,button,textarea,input{font:inherit;color:inherit}
+select,.ib{background:var(--bot);border:1px solid var(--line);border-radius:8px;padding:6px 10px}
+.ib{cursor:pointer}
+#chat{flex:1;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:10px}
+.m{max-width:88%;padding:9px 12px;border-radius:12px;overflow-x:auto;border:1px solid var(--line)}
+.me{align-self:flex-end;background:var(--me);color:#1b1500;border-color:transparent}
+.bot{align-self:flex-start;background:var(--bot)}
+details{margin:0 12px;color:var(--mut)}
+#work{width:100%;height:64px;margin-top:6px;border:1px solid var(--line);border-radius:8px;padding:8px;background:var(--bot)}
+form{display:flex;gap:8px;padding:10px 12px calc(10px + env(safe-area-inset-bottom,0px));background:var(--bg);border-top:1px solid var(--line)}
+#q{flex:1;border:1px solid var(--line);border-radius:10px;padding:10px;background:var(--bot)}
+#go{background:var(--ink);color:var(--bg);border:0;border-radius:10px;padding:0 16px;cursor:pointer}
+#set{position:fixed;inset:0;background:#000a;display:none;align-items:center;justify-content:center;padding:16px}
+#set div{background:var(--bg);border-radius:12px;padding:16px;max-width:420px;width:100%}
+#set input{width:100%;margin:4px 0 12px;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--bot)}
+small{color:var(--mut)}
+button:focus-visible,select:focus-visible,textarea:focus-visible,input:focus-visible{outline:2px solid var(--me);outline-offset:2px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Class 11 Tutor</h1>
+  <select id="sub" aria-label="Subject"><option>Maths</option><option>Physics</option><option>Chemistry</option></select>
+  <button class="ib" id="spk" title="Jawab bol kar sunao" aria-pressed="false">🔈</button>
+  <button class="ib" id="cog" title="Settings">⚙</button>
+</header>
+<div id="chat" aria-live="polite"></div>
+<details><summary>Meri working (optional)</summary>
+  <textarea id="work" placeholder="Apne steps yahan likho, tutor unhe dekhega"></textarea>
+</details>
+<form id="f">
+  <button type="button" class="ib" id="mic" title="Bol kar poochho">🎤</button>
+  <input id="q" autocomplete="off" placeholder="Sawaal poochho (Hindi ya English)">
+  <button id="go">Bhejo</button>
+</form>
+<div id="set"><div>
+  <b>Apni free API key</b><br>
+  <small>Agar free limit khatam ho jaye. Key sirf tumhare browser mein save hoti hai.</small>
+  <p style="margin:12px 0 0">Groq key (<a href="https://console.groq.com/keys" target="_blank" rel="noopener">yahan se lo</a>)</p>
+  <input id="kg" type="password" autocomplete="off">
+  <p style="margin:0">Gemini key (<a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">yahan se lo</a>)</p>
+  <input id="km" type="password" autocomplete="off">
+  <button class="ib" id="save">Save</button>
+</div></div>
+
+<script>
+// ---- Config: put limited free keys here. Anything here is visible to every visitor. ----
+const BUILT_IN = { groq: '', gemini: '' };
+const DAILY_LIMIT = 30;                       // messages/day per student on built-in keys
+const GROQ_MODEL = 'llama-3.3-70b-versatile'; // check current model names in your Groq console
+const GEMINI_MODEL = 'gemini-2.5-flash';      // check current model names in Google AI Studio
+
+const SYS = `Tum ek friendly tutor ho class 11 (CBSE/NCERT) ke Maths, Physics aur Chemistry ke liye.
+Hinglish mein samjhao: Hindi Roman script mein, technical words English mein. Short aur simple rakho.
+Socratic raho: pehle ek chhota hint ya guiding question do. Poora solution tabhi do jab student maange ya 2 koshish ke baad atke.
+Agar student ki working di ho, uski galti pyaar se pakdo aur batao kaunsa step galat hai.
+Formulas LaTeX mein likho: $x^2$ inline, $$...$$ display. Calculation dhyan se verify karo; agar pakka nahi ho to bolo.
+Sirf padhai ke sawaalon ka jawab do.`;
+
+const $ = id => document.getElementById(id);
+const ls = {
+  get: k => { try { return localStorage.getItem(k) || ''; } catch { return ''; } },
+  set: (k, v) => { try { localStorage.setItem(k, v); } catch {} }
+};
+const today = () => new Date().toISOString().slice(0, 10);
+const used = () => { try { const c = JSON.parse(ls.get('cnt')); return c.d === today() ? c.n : 0; } catch { return 0; } };
+const bump = () => ls.set('cnt', JSON.stringify({ d: today(), n: used() + 1 }));
+const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const fmt = t => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\n/g, '<br>');
+const math = el => { if (window.renderMathInElement) renderMathInElement(el, { delimiters: [{ left: '$$', right: '$$', display: true }, { left: '$', right: '$', display: false }], throwOnError: false }); };
+
+let hist = [], speakOn = false;
+
+function add(cls, html) {
+  const d = document.createElement('div');
+  d.className = 'm ' + cls; d.innerHTML = html;
+  $('chat').appendChild(d); d.scrollIntoView({ block: 'end' });
+  return d;
+}
+add('bot', 'Namaste! Kaunsa subject aur kaunsa chapter? Sawaal poochho ya 🎤 dabao.');
+
+async function call(p, key, sys, msgs) {
+  let r;
+  try {
+    if (p === 'groq') {
+      r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key },
+        body: JSON.stringify({ model: GROQ_MODEL, temperature: 0.4, messages: [{ role: 'system', content: sys }, ...msgs] })
+      });
+    } else {
+      r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(key)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: sys }] },
+          contents: msgs.map(m => ({ role: m.role === 'user' ? 'user' : 'model', parts: [{ text: m.content }] }))
+        })
+      });
+    }
+  } catch { const e = new Error('Network problem'); e.fallback = true; throw e; }
+  if (!r.ok) { const e = new Error('API error ' + r.status); e.fallback = [400, 401, 403, 429].includes(r.status) || r.status >= 500; throw e; }
+  const j = await r.json();
+  const t = p === 'groq' ? j.choices?.[0]?.message?.content : j.candidates?.[0]?.content?.parts?.map(x => x.text).join('');
+  if (!t) { const e = new Error('Khali jawab aaya'); e.fallback = true; throw e; }
+  return t;
+}
+
+async function ask() {
+  const sys = SYS + `\nAbhi subject: ${$('sub').value}.`;
+  const msgs = hist.slice(-12);
+  const list = [];
+  if (used() < DAILY_LIMIT) {
+    if (BUILT_IN.groq) list.push(['groq', BUILT_IN.groq, true]);
+    if (BUILT_IN.gemini) list.push(['gemini', BUILT_IN.gemini, true]);
+  }
+  if (ls.get('k_groq')) list.push(['groq', ls.get('k_groq'), false]);
+  if (ls.get('k_gem')) list.push(['gemini', ls.get('k_gem'), false]);
+  if (!list.length) throw new Error('Aaj ki free limit khatam. ⚙ mein apni free Groq ya Gemini key daalo.');
+  for (const [p, k, builtIn] of list) {
+    try { const t = await call(p, k, sys, msgs); if (builtIn) bump(); return t; }
+    catch (e) { if (!e.fallback) throw e; }
+  }
+  throw new Error('Keys kaam nahi kar rahi (limit ya galat key). ⚙ mein apni key check karo.');
+}
+
+function say(t) {
+  if (!speechSynthesis) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(t.replace(/\$+/g, ' ').replace(/[*_\\^{}]/g, ' '));
+  u.lang = 'hi-IN'; speechSynthesis.speak(u);
+}
+
+$('f').onsubmit = async e => {
+  e.preventDefault();
+  const q = $('q').value.trim(); if (!q) return;
+  const w = $('work').value.trim();
+  $('q').value = '';
+  add('me', fmt(q));
+  hist.push({ role: 'user', content: q + (w ? `\n\n[Student ki working]:\n${w}` : '') });
+  const b = add('bot', '…');
+  try {
+    const t = await ask();
+    hist.push({ role: 'assistant', content: t });
+    b.innerHTML = fmt(t); math(b); b.scrollIntoView({ block: 'end' });
+    if (speakOn) say(t);
+  } catch (err) {
+    hist.pop(); b.textContent = err.message; $('set').style.display = 'flex';
+  }
+};
+
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+$('mic').onclick = () => {
+  if (!SR) { alert('Is browser mein voice input nahi hai. Chrome try karo.'); return; }
+  const r = new SR(); r.lang = 'hi-IN';
+  r.onresult = ev => { $('q').value = ev.results[0][0].transcript; };
+  r.onend = () => { $('mic').textContent = '🎤'; };
+  $('mic').textContent = '⏺'; r.start();
+};
+$('spk').onclick = () => { speakOn = !speakOn; $('spk').textContent = speakOn ? '🔊' : '🔈'; $('spk').setAttribute('aria-pressed', speakOn); if (!speakOn && speechSynthesis) speechSynthesis.cancel(); };
+$('cog').onclick = () => { $('kg').value = ls.get('k_groq'); $('km').value = ls.get('k_gem'); $('set').style.display = 'flex'; };
+$('save').onclick = () => { ls.set('k_groq', $('kg').value.trim()); ls.set('k_gem', $('km').value.trim()); $('set').style.display = 'none'; };
+</script>
+</body>
+</html>
